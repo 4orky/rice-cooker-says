@@ -127,6 +127,25 @@ def total(marks: dict) -> int:
     return sum(marks[c] for c in CRITERIA)
 
 
+def validate_candidates(candidates: list) -> None:
+    """Sanity-check the marking table before anything is picked.
+
+    Every candidate must carry exactly the five criteria, each marked
+    with an int in 0-10, and labels must be unique so the winner can be
+    named without ambiguity. A malformed table fails loudly here instead
+    of quietly crowning the wrong line.
+    """
+    seen_labels = set()
+    for entry in candidates:
+        label = entry["label"]
+        assert label not in seen_labels, f"duplicate label: {label}"
+        seen_labels.add(label)
+        assert set(entry["marks"]) == set(CRITERIA), (label, entry["marks"])
+        for criterion in CRITERIA:
+            mark = entry["marks"][criterion]
+            assert isinstance(mark, int) and 0 <= mark <= 10, (label, criterion, mark)
+
+
 def pick_winner(candidates: list) -> dict:
     """Highest total wins; the earliest entry breaks a tie."""
     best = None
@@ -150,17 +169,23 @@ WINNER_FRAGMENTS = [
 ]
 
 
+# The expected entry, spelled out in full so the assembled fragments
+# are checked against an independent copy of the line.
+EXPECTED_ENTRY = (
+    "Night after night you lift my lid at 2 a.m., "
+    "eat half the pot standing in the dark, "
+    "and close me up like it never happened. I remember."
+)
+
+
 def build_entry() -> str:
-    """Assemble the winning line and check it against the gate."""
+    """Validate the table, pick the winner, assemble its line."""
+    validate_candidates(CANDIDATES)
     winner = pick_winner(CANDIDATES)
     assert winner["label"] == "The 2 a.m. lid lift", winner["label"]
     assert total(winner["marks"]) == 46, total(winner["marks"])
     text = "".join(WINNER_FRAGMENTS)
-    assert text == (
-        "Night after night you lift my lid at 2 a.m., "
-        "eat half the pot standing in the dark, "
-        "and close me up like it never happened. I remember."
-    ), text
+    assert text == EXPECTED_ENTRY, text
     return text
 
 
@@ -173,14 +198,20 @@ def check_gate(text: str) -> None:
     assert len(encoded) == len(text), "entry must be plain ASCII-safe UTF-8"
 
 
-def main() -> int:
-    text = build_entry()
-    check_gate(text)
+def write_entry(text: str) -> bytes:
+    """Write the entry where the gate reads it, then read it back."""
     out = Path("/output/entry.txt")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(text.encode("utf-8"))
     back = out.read_bytes()
     assert back == text.encode("utf-8"), "round-trip mismatch"
+    return back
+
+
+def main() -> int:
+    text = build_entry()
+    check_gate(text)
+    back = write_entry(text)
     digest = hashlib.sha256(back).hexdigest()
     print(f"winner: The 2 a.m. lid lift (46/50)")
     print(f"entry: {text}")
